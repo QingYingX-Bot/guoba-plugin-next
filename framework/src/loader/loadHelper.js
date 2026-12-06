@@ -74,8 +74,6 @@ export function useHelper(guobaApp) {
     return p
   }
 
-  const isGuobaApi = (req) => /^\/api(\/|$)/i.test(stripMount(req.originalUrl || req.url))
-
   const hasAccessToken = async (req) => {
     const token = req.headers?.[Constant.TOKEN_KEY]
     if (!token || typeof token !== 'string') return false
@@ -92,8 +90,15 @@ export function useHelper(guobaApp) {
   // name，服务直接起不来；'*splat' 反过来在 express 4 匹配不上，multipart 请求会一路裸奔到业务
   // 路由，body 解析不了（表现为发消息报「消息内容不能为空」）。
   // /.*/ 在两个版本里都能匹配所有 POST；multer 对非 multipart 请求直接 next，不影响 JSON 接口。
+  app.use((req,res,next)=>{
+    const p=stripMount(req.originalUrl||req.url)
+    if(/^\/api\/(?:file\/(?:upload|download|download-dir)|backup\/(?:upload|download))\/?$/i.test(p)){req.setTimeout?.(0);res.setTimeout?.(0)}
+    next()
+  })
   app.post(/.*/, async (req, res, next) => {
-    if (!isGuobaApi(req) || !(await hasAccessToken(req))) {
+    const apiPath = stripMount(req.originalUrl || req.url)
+    // 文件管理必须先完成登录和二级验证，再接收文件；由其上传入口单独处理 multipart。
+    if (!/^\/api(\/|$)/i.test(apiPath) || /^\/api\/(?:file|backup)(\/|$)/i.test(apiPath) || !(await hasAccessToken(req))) {
       next()
       return
     }
